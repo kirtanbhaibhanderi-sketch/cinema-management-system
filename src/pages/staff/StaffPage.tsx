@@ -26,6 +26,8 @@ const statusOptions = [
 const emptyForm = {
   cinema_id: '',
   full_name: '',
+  email: '',
+  password: '',
   phone: '',
   role: 'staff',
   salary: 25000,
@@ -79,6 +81,8 @@ export const StaffPage: React.FC = () => {
     setForm({
       cinema_id: s.cinema_id,
       full_name: s.full_name,
+      email: s.email,
+      password: '',
       phone: s.phone,
       role: s.role,
       salary: s.salary,
@@ -92,23 +96,63 @@ export const StaffPage: React.FC = () => {
 
   const handleSave = async () => {
     if (!form.full_name || !form.cinema_id || !form.phone) { setError('Name, cinema, and phone are required'); return; }
+    if (!editing && (!form.email || !form.password)) { setError('Email and password are required for new staff'); return; }
+    if (!editing && form.password.length < 6) { setError('Password must be at least 6 characters'); return; }
     setSaving(true);
     setError('');
-    const payload = {
-      ...form,
-      employee_id: editing?.employee_id || `EMP${Date.now().toString().slice(-6)}`,
-      email: `${form.full_name.toLowerCase().replace(/\s+/g, '.')}@cinemax.local`,
-      department: 'operations',
-      join_date: new Date().toISOString().split('T')[0],
-      status: 'active',
-      address: '',
-      emergency_contact: '',
-      updated_at: new Date().toISOString(),
-    };
+
     if (editing) {
+      const payload = {
+        cinema_id: form.cinema_id,
+        full_name: form.full_name,
+        phone: form.phone,
+        role: form.role,
+        salary: form.salary,
+        bank_account_number: form.bank_account_number,
+        bank_name: form.bank_name,
+        account_holder_name: form.account_holder_name,
+        updated_at: new Date().toISOString(),
+      };
       const { error } = await supabase.from('staff').update(payload).eq('id', editing.id);
       if (error) { setError(error.message); setSaving(false); return; }
     } else {
+      // Create auth account via edge function
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-user`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`,
+        },
+        body: JSON.stringify({
+          email: form.email,
+          password: form.password,
+          full_name: form.full_name,
+          role: form.role,
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok) { setError(result.error || 'Failed to create user account'); setSaving(false); return; }
+
+      // Create staff record linked to the new user
+      const payload = {
+        profile_id: result.user_id,
+        cinema_id: form.cinema_id,
+        full_name: form.full_name,
+        email: form.email,
+        phone: form.phone,
+        role: form.role,
+        salary: form.salary,
+        employee_id: `EMP${Date.now().toString().slice(-6)}`,
+        department: 'operations',
+        join_date: new Date().toISOString().split('T')[0],
+        status: 'active',
+        address: '',
+        emergency_contact: '',
+        bank_account_number: form.bank_account_number,
+        bank_name: form.bank_name,
+        account_holder_name: form.account_holder_name,
+      };
       const { error } = await supabase.from('staff').insert(payload);
       if (error) { setError(error.message); setSaving(false); return; }
     }
@@ -239,9 +283,17 @@ export const StaffPage: React.FC = () => {
       >
         <div className="space-y-4">
           <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-sm text-blue-700">
-            Fill in the basic information below. Employee ID and email will be auto-generated.
+            {editing
+              ? 'Update the staff member details below.'
+              : 'New staff will receive login credentials to access the system with their assigned role.'}
           </div>
           <Input label="Full Name" value={form.full_name} onChange={e => setForm(f => ({ ...f, full_name: e.target.value }))} placeholder="John Doe" required />
+          {!editing && (
+            <>
+              <Input label="Email Address" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} type="email" placeholder="john@cinemax.com" required />
+              <Input label="Password" value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} type="password" placeholder="Min 6 characters" required />
+            </>
+          )}
           <Select label="Cinema" value={form.cinema_id} onChange={e => setForm(f => ({ ...f, cinema_id: e.target.value }))} options={[{ value: '', label: 'Select Cinema' }, ...cinemas.map(c => ({ value: c.id, label: c.name }))]} required />
           <Input label="Mobile Number" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} type="tel" placeholder="+91 9876543210" required />
           <Select label="Role" value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))} options={roleOptions} required />
