@@ -62,9 +62,16 @@ export function useAuth() {
     return { data, error };
   };
 
+  const resetPassword = async (email: string) => {
+    const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}`,
+    });
+    return { data, error };
+  };
+
   const signOut = async () => {
     await supabase.auth.signOut();
   };
 
-  return { user, profile, session, loading, signIn, signUp, signOut, fetchProfile };
+  return { user, profile, session, loading, signIn, signUp, signOut, resetPassword, fetchProfile };
 }
